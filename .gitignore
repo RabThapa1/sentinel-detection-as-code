@@ -1,0 +1,40 @@
+# Local .terraform directories
+**/.terraform/*
+
+# State files — use a remote backend instead
+*.tfstate
+*.tfstate.*
+
+# Crash logs
+crash.log
+crash.*.log
+
+# Variable files (may contain secrets)
+*.tfvars
+*.tfvars.json
+
+# Override files
+override.tf
+override.tf.json
+*_override.tf
+*_override.tf.json
+
+# Saved plan files (contain a copy of state, including secrets)
+*.tfplan
+tfplan
+
+# Python virtual environments and caches
+.venv/
+__pycache__/
+
+# Transient lock info
+.terraform.tfstate.lock.info
+
+# CLI configuration
+.terraformrc
+terraform.rc
+
+# OS / editor files
+.DS_Store
+.vscode/
+.idea/   

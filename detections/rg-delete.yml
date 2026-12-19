@@ -1,0 +1,25 @@
+name: rg-delete-rule
+display_name: "Resource Group Deleted"
+description: "Rule to detect when a resource group is deleted"
+severity: Low
+enabled: true
+query_frequency: "PT1H"
+query_period: "PT1H"
+trigger_operator: "GreaterThan"
+trigger_threshold: 0
+tactics:
+  - "Impact"
+
+query: |
+  AzureActivity
+  | where OperationNameValue =~ "MICROSOFT.RESOURCES/SUBSCRIPTIONS/RESOURCEGROUPS/DELETE"
+  | where ActivityStatusValue == "Success"
+  | project TimeGenerated, ResourceGroup, SubscriptionId, Caller, CallerIpAddress
+
+entity_mappings:
+  - entity_type: Account
+    identifier: FullName
+    column: Caller
+  - entity_type: IP
+    identifier: Address
+    column: CallerIpAddress

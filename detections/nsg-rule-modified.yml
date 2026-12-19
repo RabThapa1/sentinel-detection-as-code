@@ -1,0 +1,37 @@
+name: nsg-rule-modified-2
+display_name : "nsg rule modified 2"
+description : "Detects nsg rule creted or modified"
+severity : Medium
+enabled : true
+query_frequency : "PT1H"
+query_period : "PT1H"
+trigger_operator: "GreaterThan"
+trigger_threshold : 0
+tactics :
+  - "DefenseEvasion"
+techniques:
+  - T1562
+
+query : |
+    AzureActivity
+    | where OperationNameValue =~ "MICROSOFT.NETWORK/NETWORKSECURITYGROUPS/SECURITYRULES/WRITE"
+    | where ActivityStatusValue in~ ("Accept", "Success")
+    | extend Rule = parse_json(tostring(Properties_d.responseBody)).properties
+    | extend Access = tostring(Rule.access),
+            Direction = tostring(Rule.direction),
+            SourcePrefix = tostring(Rule.sourceAddressPrefix),
+            DestinationPort = tostring(Rule.destinationPortRange)
+    | where Access =~ "Allow" and Direction =~ "Inbound"
+    | where SourcePrefix in~ ("*", "Internet", "0.0.0.0/0", "Any")
+    | project TimeGenerated, Caller, CallerIpAddress, ResourceGroup, _ResourceId,
+              SourcePrefix, DestinationPort, Access, Direction
+
+  
+
+entity_mappings:
+  - entity_type: Account
+    identifier: FullName
+    column: Caller
+  - entity_type: IP
+    identifier: Address
+    column: CallerIpAddress   
