@@ -38,3 +38,5 @@ terraform.rc
 
 backend.hcl
 .venv
+# Provider lock file (not committed; version pinned in versions.tf)
+.terraform.lock.hcl
