@@ -108,8 +108,10 @@ jobs:
            -backend-config="container_name=tfstate"
            -backend-config="key=sentinel.tfstate"
            -backend-config="use_azuread_auth=true"
-
-
+      
+      - name: Terraform Validate
+        id: validate 
+        run: terraform validate
 
       - name: Terraform Plan
         id: plan
