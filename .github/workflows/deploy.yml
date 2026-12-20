@@ -1,0 +1,144 @@
+name: Validate, Plan and Deploy
+
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - 'infra/**'
+      - '.github/workflows/deploy.yml'
+      - 'detections/**'
+      -  'scripts/**'
+
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  id-token: write       
+  pull-requests: write  
+
+# Supersede in-flight PR runs when a new commit arrives; let non-PR runs finish, so
+# an apply-style workflow copied from this one is never cancelled mid-run.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  # fmt is repo-wide and needs no credentials, no init and no backend, so it runs
+  fmt:
+    name: Terraform Format Check
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 
+
+      - name: Setup Terraform
+        uses: hashicorp/setup-terraform@b9cd54a3c349d3f38e8881555d616ced269862dd 
+        with:
+          terraform_version: "1.15.8"
+
+      - name: Terraform Format Check
+        run: terraform fmt -recursive -check
+
+
+  ymlValidator:
+    name: Validate SentinelRules
+    runs-on: ubuntu-latest
+
+    steps:
+     - name: Checkout
+       uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+
+     - name: Set up Python
+       uses: actions/setup-python@v5
+       with:
+         python-version: '3.12'
+
+     - name: Install dependencies
+       run: |
+         pip install -r requirements.txt
+     
+     - name: Run Python script
+       run: |
+         python scripts/yml_validator.py            
+
+  plan:
+    name: Terraform Plan
+    runs-on: ubuntu-latest
+    needs: [fmt, ymlValidator]
+
+    defaults:
+      run:
+        working-directory: infra/
+    env:
+      # OIDC: secret less authenticatrion 
+      ARM_USE_OIDC: true
+      ARM_USE_AZUREAD: true
+      ARM_CLIENT_ID: ${{ vars.AZURE_CLIENT_ID }}
+      ARM_TENANT_ID: ${{ vars.AZURE_TENANT_ID }}
+      ARM_SUBSCRIPTION_ID: ${{ vars.AZURE_SUBSCRIPTION_ID }}
+
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 
+
+      - name: Setup Terraform
+        uses: hashicorp/setup-terraform@b9cd54a3c349d3f38e8881555d616ced269862dd 
+        with:
+          terraform_version: "1.15.8"
+
+      # 
+      - name: Check required configuration
+        run: |
+          missing=0
+          for v in ARM_CLIENT_ID ARM_TENANT_ID ARM_SUBSCRIPTION_ID; do
+            if [ -z "${!v}" ]; then
+              echo "::error::$v is not set as a repository variable"
+              missing=1
+            fi
+          done
+          exit $missing
+
+      - name: Terraform Init
+        run: >
+           terraform init -input=false -lockfile=readonly
+           -backend-config="resource_group_name=${{ vars.TFSTATE_RG }}"
+           -backend-config="storage_account_name=${{ vars.TFSTATE_SA }}"
+           -backend-config="container_name=tfstate"
+           -backend-config="key=sentinel.tfstate"
+           -backend-config="use_azuread_auth=true"
+
+      - name: Terraform Validate
+        run: terraform validate
+
+
+      - name: Terraform Plan
+        id: plan
+        run: terraform plan -input=false -no-color -lock-timeout=5m
+        continue-on-error: true
+
+
+      - name: Post plan to PR
+        if: github.event_name == 'pull_request'
+        uses: marocchino/sticky-pull-request-comment@v2
+        with:
+          header: terraform-plan
+          message: |
+            ### Terraform Plan
+
+            Result: `${{ steps.plan.outcome }}`
+
+            <details><summary>Show plan</summary>
+
+            ```terraform
+            ${{ steps.plan.outputs.stdout }}
+            ```
+
+            </details>
+
+            *Pushed by @${{ github.actor }}, commit `${{ github.sha }}`*
+
+      - name: Fail if plan failed
+        if: steps.plan.outcome == 'failure'
+        run: exit 1

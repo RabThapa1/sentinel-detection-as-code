@@ -19,13 +19,9 @@ override.tf.json
 *_override.tf
 *_override.tf.json
 
-# Saved plan files (contain a copy of state, including secrets)
+# Saved plan files
 *.tfplan
-tfplan
-
-# Python virtual environments and caches
-.venv/
-__pycache__/
+ tfplan
 
 # Transient lock info
 .terraform.tfstate.lock.info
@@ -38,3 +34,6 @@ terraform.rc
 .DS_Store
 .vscode/
 .idea/   
+
+
+.venv
