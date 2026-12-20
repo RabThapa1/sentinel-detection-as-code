@@ -36,4 +36,5 @@ terraform.rc
 .idea/   
 
 
+backend.hcl
 .venv

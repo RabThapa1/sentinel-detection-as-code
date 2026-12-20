@@ -63,7 +63,7 @@ jobs:
          python scripts/yml_validator.py            
 
   plan:
-    name: Terraform ${{ matrix.env }}
+    name: Terraform Plan
     runs-on: ubuntu-latest
     needs: [fmt, ymlValidator]
 
@@ -94,7 +94,7 @@ jobs:
           missing=0
           for v in ARM_CLIENT_ID ARM_TENANT_ID ARM_SUBSCRIPTION_ID; do
             if [ -z "${!v}" ]; then
-              echo "::error::$v is not set for environment '${{ matrix.env }}'"
+              echo "::error::$v is not set for environment"
               missing=1
             fi
           done
@@ -123,9 +123,9 @@ jobs:
         if: github.event_name == 'pull_request'
         uses: marocchino/sticky-pull-request-comment@v2
         with:
-          header: terraform-plan-${{ matrix.env }}
+          header: terraform-plan
           message: |
-            ### Terraform Plan — `${{ matrix.env }}`
+            ### Terraform Plan
 
             Result: `${{ steps.plan.outcome }}`
 
