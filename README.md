@@ -11,7 +11,7 @@ This repo contains Microsoft Sentinel as code. Detection rules are written as YA
 | `infra/rules.tf` | Reads every file in `detections/` and creates one Sentinel scheduled rule per file with `for_each`. No Terraform change is needed for a new rule. |
 | `scripts/yml_validator.py` | Python validator: checks each rule parses, has the required keys, a valid severity and at least one tactic. Exits non-zero on failure so the PR check fails. |
 | `requirements.txt` | Python dependencies for the validator (`pyyaml`). |
-| `.github/workflows/deploy.yml` | Pipeline: Terraform format check, rule validation, then OIDC sign-in, `init`, `validate` and `plan`, with the plan posted to the PR. |
+| `.github/workflows/deploy.yml` | Pipeline: format check, rule validation and Checkov scan, then OIDC sign-in, `init`, `validate` and `plan` (posted to the PR). On merge to `main`, applies the saved plan. |
 
 Terraform state is stored remotely in Azure Storage. The backend block is left empty in code (partial configuration): the pipeline supplies the storage details from repository secrets at `terraform init`, and local runs use an uncommitted `backend.hcl`.
 
@@ -26,16 +26,32 @@ Both rules query the `AzureActivity` table, fed by the subscription's Activity l
 
 ## Pipeline flow
 
-1. A pull request triggers the workflow.
-2. `terraform fmt -check` and the Python validator run first. A bad rule file stops the pipeline here.
-3. The plan job signs in to Azure with a GitHub OIDC token (federated credential, no client secret), initialises the remote state, validates, and runs `terraform plan`.
-4. The plan is posted as a comment on the pull request for review.
+1. A pull request triggers the workflow. `main` is protected, so every change must come through a pull request with passing checks.
+2. Three gates run in parallel: `terraform fmt -check`, the Python rule validator, and a Checkov security scan of the Terraform. Any failure stops the pipeline.
+3. The plan job signs in to Azure with a GitHub OIDC token (federated credential, no client secret), initialises the remote state, validates, and runs `terraform plan`, saving the plan to a file.
+4. On a pull request, the plan is posted as a comment for review.
+5. After merge to `main`, the same job applies the saved plan, so exactly what was planned is what gets deployed.
+
+## Shift-left security
+
+Security checks run on every pull request, before anything reaches Azure.
+
+| Control | How it is implemented |
+|---|---|
+| IaC static analysis (SAST for Terraform) | Checkov scans `infra/` for misconfigurations on every PR and blocks the merge on failure. |
+| Detection content validation | The Python validator rejects malformed rules (bad YAML, missing keys, invalid severity, no tactics) before deployment. |
+| Code quality gates | `terraform fmt -check` and `terraform validate` run before the plan. |
+| No long-lived credentials | GitHub OIDC with federated credentials scoped to this repo's pull requests, `main` branch and `production` environment, using immutable repo and owner IDs. No client secret exists. |
+| Reviewed, predictable changes | Branch protection on `main`, plan posted to the PR, and the saved plan is applied after merge. |
+| Fork PR isolation | Public-repo fork PRs receive no secrets or OIDC token, and deployment only runs on pushes to `main`. |
+| Supply chain | Core GitHub Actions pinned to commit SHAs; Terraform provider pinned to an exact version. |
+| Secret hygiene | State, plan files and local backend config are git-ignored; state lives in Azure Storage with Entra ID auth. |
 
 ## What this demonstrates
 
 | Requirement | Evidence in this repo | Status |
 |---|---|---|
-| Build and manage CI/CD pipelines for security platforms | GitHub Actions workflow: format check, rule validation, OIDC sign-in, plan posted to the PR | ✅ |
+| Build and manage CI/CD pipelines for security platforms | GitHub Actions workflow: format, validation and Checkov gates, OIDC sign-in, plan posted to the PR, saved-plan apply on merge | ✅ |
 | IaC to deploy and manage security infrastructure | Workspace, Sentinel onboarding and analytic rules in Terraform, with remote state in Azure Storage | ✅ |
 | Microsoft Sentinel experience | Connected a data source, wrote and tested KQL, analytic rules, MITRE mapping, alerts raised end to end | ✅ (lab scale) |
 | Detection as code | Rules as YAML; Terraform loops over the folder, so a new rule is a new file only | ✅ |
